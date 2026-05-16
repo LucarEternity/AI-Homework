@@ -1,0 +1,386 @@
+\documentclass[12pt,a4paper]{article}
+
+% ===== Font: XeLaTeX + Chinese =====
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Courier New}
+\usepackage{xeCJK}
+\setCJKmainfont{SimSun}[BoldFont=SimHei, ItalicFont=KaiTi]
+\setCJKsansfont{SimHei}
+\setCJKmonofont{FangSong}
+
+% ===== Geometry =====
+\usepackage[a4paper,margin=2.2cm]{geometry}
+
+% ===== Packages =====
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{longtable,booktabs,array}
+\usepackage[hyphens]{url}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue!40!black}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\usepackage{setspace}
+\setstretch{1.3}
+\setlength{\parskip}{6pt plus2pt minus1pt}
+\setlength{\parindent}{2em}
+
+% ===== Section formatting =====
+\usepackage{titlesec}
+\titleformat{\section}[block]{\centering\Large\bfseries}{}{0pt}{}
+\titlespacing{\section}{0pt}{16pt}{8pt}
+\titleformat{\subsection}[hang]{\large\bfseries}{\thesubsection}{1em}{}
+\titlespacing{\subsection}{0pt}{12pt}{4pt}
+\titleformat{\subsubsection}[hang]{\normalsize\bfseries}{\thesubsubsection}{1em}{}
+\titlespacing{\subsubsection}{0pt}{8pt}{2pt}
+
+% ===== Float centering =====
+\makeatletter
+\g@addto@macro\@floatboxreset\centering
+\makeatother
+
+% ===== Table centering =====
+\AtBeginEnvironment{longtable}{\centering}
+
+\begin{document}
+
+% ===== Title =====
+\begin{center}
+{\LARGE\bfseries AI 课程作业报告}
+
+\vspace{0.5cm}
+{\large 刘书岩 \quad 2025270903006}
+
+\vspace{0.3cm}
+\rule{0.6\textwidth}{0.4pt}
+\end{center}
+
+\vspace{0.5cm}
+
+本报告围绕马尔可夫链、SVD 矩阵压缩、回归分析、深度神经网络、优化方法和物理信息神经网络（PINNs）五个模块展开，涵盖理论推导与数值实验。实验代码基于 PyTorch 与 NumPy 编写，运行环境为 NVIDIA RTX 5060 Laptop GPU。
+
+{\small\noindent 代码仓库：\url{https://github.com/LucarEternity}}
+
+% ================================================================
+\section{马尔可夫链与矩阵分解}
+% ================================================================
+
+\subsection{共享单车站点转移概率分析}
+
+考虑一个三站点共享单车系统，其单车在各站点间的日转移概率为：
+\begin{equation}
+P = \begin{bmatrix}
+0.6 & 0.3 & 0.1 \\
+0.2 & 0.5 & 0.3 \\
+0.1 & 0.4 & 0.5
+\end{bmatrix}
+\end{equation}
+
+\textbf{两步转移后的状态。} 若初始时刻所有单车集中在站点 1（市中心），即 $\pi^{(0)} = [1, 0, 0]$，则两天后的分布为 $\pi^{(2)} = \pi^{(0)} P^2 = [0.4300,\; 0.3700,\; 0.2000]$。可见经过两天扩散，市中心站点仍保有 43.0\%，大学校园站点吸收 37.0\%，居民区获得 20.0\%。
+
+\textbf{极限行为与稳态分析。} 该转移矩阵是不可约非周期的有限状态 Markov 链，必存在唯一稳态分布。求解 $\pi P = \pi$ 且 $\sum \pi_i = 1$，计算结果为：
+\begin{equation}
+\pi = [0.2826,\; 0.4130,\; 0.3043]
+\end{equation}
+数值验证 $\|\pi P - \pi\| \approx 5.55 \times 10^{-17}$。稳态下大学校园站点承担了 41.3\% 的单车存量，居民区和市中心分别占 30.4\% 和 28.3\%。这一分布特征提示系统存在向校园方向倾斜的趋势，实际运营中可据此优化各站点的停车桩数量和调度频次。
+
+\subsection{ResNet18 全连接层权重的低秩逼近}
+
+以 torchvision 预训练 ResNet18 的分类层权重 $W \in \mathbb{R}^{1000 \times 512}$ 为实验对象，该矩阵满秩（rank = 512）。
+
+\textbf{奇异值能量分布。} 对 $W$ 做奇异值分解 $W = U\Sigma V^T$，累计能量比例定义为：
+\begin{equation}
+E(k) = \frac{\sum_{i=1}^{k} \sigma_i^2}{\sum_{i=1}^{r} \sigma_i^2}
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/svd_energy.pdf}
+\caption{奇异值能量累计曲线}
+\end{figure}
+
+能量随 $k$ 的累计情况：$E(50) = 41.4\%$，$E(100) = 61.9\%$，$E(200) = 86.0\%$。奇异值衰减速度中等，说明权重矩阵的信息集中在少数主成分上。
+
+\textbf{多组截断实验。} 截取前 $k$ 个奇异向量构造近似 $\tilde{W}_k = U_k \Sigma_k V_k^T$：
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cccc}
+\toprule
+保留秩 $k$ & 压缩倍数 & Frobenius 相对误差 & 近似参数量 \\
+\midrule
+20  & 16.93 & 0.8725 & 30,240 \\
+50  & 6.77  & 0.7653 & 75,600 \\
+100 & 3.39  & 0.6176 & 151,200 \\
+\bottomrule
+\end{tabular}
+\caption{不同截断秩下的压缩性能}
+\end{table}
+
+当 $k=100$ 时，矩阵以约 3.4 倍的压缩比保留了 61.9\% 的 Frobenius 能量，误差约 0.62。低秩技术在模型部署场景下可有效削减全连接层的存储与计算负担。
+
+% ================================================================
+\section{回归分析}
+% ================================================================
+
+\subsection{从观测数据验证开普勒第三定律}
+
+\textbf{问题转化。} 行星公转周期 $T$ 与轨道半长轴 $a$ 满足幂律 $T = k a^n$，理论值 $n = 1.5$。对两边取自然对数得 $\ln T = \ln k + n \ln a$。令 $Y = \ln T$，$X = \ln a$，将问题化为一元线性回归 $Y = \beta_0 + \beta_1 X$。
+
+\textbf{数值结果。} 以太阳系八大行星的观测数据进行普通最小二乘拟合：
+\begin{equation}
+T = 0.0173 \, a^{1.4999}
+\end{equation}
+$n$ 的点估计为 1.4999，与理论值 1.5 的相对偏差仅约 0.004\%；拟合优度 $R^2$ 达到 1.0000。结果高度精确地复现了 Kepler 第三定律 $T^2 \propto a^3$。
+
+\subsection{用户活跃行为的对数回归建模}
+
+设用户日均使用时长 $x$ 与活跃行为次数 $y$ 之间服从对数关系 $y = a + b \ln x$。使用 6 组观测数据拟合得：
+\begin{equation}
+y = 0.2063 + 1.3320 \, \ln x
+\end{equation}
+$R^2 = 0.9944$。每当 $x$ 翻倍，$y$ 的预期增量约为 $1.3320 \times \ln 2 \approx 0.923$ 次。增量的边际递减特征符合对数函数形态，说明时长对活跃度的促进效应随基数增大而趋缓。
+
+\subsection{岭回归中正则化强度的选择}
+
+生成 8 组成都住房市场模拟样本（特征：建筑面积、楼龄、距市中心距离；目标：总价），按照 6 训练 / 2 测试划分。在网格 $\lambda \in \{0.1, 0.5, 1, 5, 10, 50\}$ 上分别训练 Ridge 模型并记录 MSE。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/ridge_analysis.pdf}
+\caption{岭回归 $\lambda$ 与训练/测试误差的关系}
+\end{figure}
+
+结果显示：正则化强度较小时模型几乎退化为普通线性回归，训练 MSE 低但测试 MSE 已有上升迹象；随 $\lambda$ 增加，系数被逐步压缩，训练误差单调升高，测试误差同步恶化。本数据集上 $\lambda = 0.1$ 附近取得最优的偏差-方差权衡。该实验直观说明了 $L_2$ 正则化对模型复杂度的控制作用：适度惩罚有助于防止过拟合，过度惩罚则导致欠拟合。
+
+% ================================================================
+\section{深度神经网络}
+% ================================================================
+
+\subsection{为什么需要非线性激活}
+
+若网络中每一层均为仿射变换，则任意深度的堆叠效果等价于单一线性层：
+\begin{equation}
+y = W_3\big(W_2(W_1 x + b_1) + b_2\big) + b_3 = \tilde{W} x + \tilde{b}
+\end{equation}
+这使深层架构失去意义——模型容量不会随深度增加而提升。引入非线性激活函数（sigmoid、tanh、ReLU 及其变体）打破了这种线性闭合性，使网络具备逼近任意连续函数的能力，是实现深度表征学习的必要条件。
+
+\subsection{全连接与卷积的参数效率对比}
+
+以 $32 \times 32$ 灰度图为输入：
+\begin{itemize}
+\item 全连接层（100 单元）：参数量 $32^2 \times 100 + 100 = 102{,}500$
+\item 卷积层（10 个 $5 \times 5$ 核）：参数量 $10 \times 5^2 \times 1 + 10 = 260$
+\end{itemize}
+卷积层的参数量仅为全连接层的 0.25\%。其高效性来源于两项归纳偏置：\textbf{局部感受野}（每个神经元仅连接输入的一个局部窗口）和\textbf{权值共享}（同一卷积核在所有空间位置复用）。这使得卷积网络的参数规模与输入分辨率无关，天然适合处理高维图像数据。
+
+\subsection{感受野的递推计算}
+
+感受野定义：特征图上某个激活值在原始输入上"看到"的区域。对于连续两层 $3 \times 3$ 卷积（无 padding、stride=1）：第 1 层输出单元的感受野为 $3 \times 3$；第 2 层输出单元的感受野为 $5 \times 5$。原因在于第 2 层每个单元聚合了第 1 层 $3 \times 3$ 邻域的信息，而这些邻域本身在输入端已有重叠，等效的感受野因此被放大。
+
+\subsection{卷积与自注意力的设计哲学差异}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{p{2.5cm}p{5cm}p{5cm}}
+\toprule
+维度 & 卷积 & 自注意力 \\
+\midrule
+感受野 & 局部，随层数线性增长 & 全局，单层即覆盖全图 \\
+归纳偏置 & 平移等变性、局部性（硬编码） & 从数据中习得（弱偏置） \\
+参数特性 & 静态卷积核，与输入内容无关 & 动态注意力权重，依赖输入内容 \\
+计算复杂度 & $O(HW K^2 C)$ & $O(N^2 d)$，$N = HW$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+卷积在小样本、高分辨率场景下具有更强的泛化优势；自注意力在充足数据和全局依赖建模方面表现更优。现代架构（如 ConvNeXt、Swin Transformer）在两者之间汲取设计灵感，呈现出融合趋势。
+
+\subsection{MNIST 手写数字分类对比实验}
+
+在同一训练设定下（Adam、lr=0.001、batch=128、5 epochs）比较三种架构的 MNIST 分类表现。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/mnist_accuracy.pdf}
+\caption{三种架构测试准确率随训练轮次的变化}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+模型 & 参数总数 & 最终测试准确率 & 训练耗时 \\
+\midrule
+FCN（3 层全连接） & 235,146 & 97.74\% & 74.3 s \\
+LeNet-5 & 44,426 & 98.40\% & 66.7 s \\
+SimpleResNet（2 残差块） & 37,962 & 97.56\% & 89.8 s \\
+\bottomrule
+\end{tabular}
+\caption{三种模型性能汇总}
+\end{table}
+
+几点观察：（1）LeNet-5 综合最优——以不到 FCN 五分之一参数量取得更高准确率，且训练时间最短，说明卷积与下采样对空间特征的提取至关重要。（2）FCN 虽参数多但性能平庸——缺乏空间归纳偏置导致模型将像素视为孤立变量，损失了图像的结构化先验。（3）浅层残差网络提升有限——SimpleResNet 仅有两个残差块，深度不足以展现跳跃连接在梯度传播上的优势。
+
+\subsection{基于 VGG19 的图像风格迁移}
+
+\textbf{方法概述。} 采用预训练 VGG19 的中间层特征构建感知损失。内容损失取 conv4\_2 层特征图的逐像素 MSE；风格损失取 relu1\_1 至 relu5\_1 五层 Gram 矩阵的加权 MSE 之和。优化变量为生成图像自身的像素值，目标函数为：
+\begin{equation}
+\mathcal{L}_{\text{total}} = \alpha\, \mathcal{L}_{\text{content}} + \beta\, \mathcal{L}_{\text{style}}
+\end{equation}
+
+\textbf{实验设置与结果。} 内容图与风格图均为 256$\times$256 合成图像，优化器为 Adam（lr=0.05），迭代 600 步，耗时约 7.0 秒（GPU），最终 loss=11.63。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/style_transfer.png}
+\caption{风格迁移结果}
+\end{figure}
+
+\textbf{超参数影响。} 固定 $\alpha = 1$ 不变，在三个量级上调整 $\beta$：
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccc}
+\toprule
+$\alpha$ & $\beta$ & 内容损失（收敛值） \\
+\midrule
+1 & $10^5$ & 2.23 \\
+1 & $10^6$ & 9.07 \\
+1 & $10^7$ & 16.26 \\
+\bottomrule
+\end{tabular}
+\caption{不同 $\alpha/\beta$ 比例下的内容损失}
+\end{table}
+
+$\beta$ 控制风格约束的强度：偏小则生成图趋近内容原图，偏大则过度纹理化。实际应用中需根据内容图像的复杂度和风格图像的纹理密度来调整这一比值。
+
+% ================================================================
+\section{优化算法与深度学习房价预测}
+% ================================================================
+
+\subsection{Mini-batch SGD 的矩阵-向量表示}
+
+从训练集中采样含 $m$ 个样本的 mini-batch：设计矩阵 $X_B \in \mathbb{R}^{m \times d}$，标签向量 $y_B \in \mathbb{R}^m$。线性模型预测 $\hat{y}_B = X_B w + b$，均方误差损失：
+\begin{equation}
+L_B = \frac{1}{2m}\|\hat{y}_B - y_B\|_2^2
+\end{equation}
+对参数求梯度：
+\begin{equation}
+\nabla_w L_B = \frac{1}{m} X_B^\mathsf{T}(X_B w + b - y_B), \quad
+\nabla_b L_B = \frac{1}{m} \mathbf{1}^\mathsf{T}(X_B w + b - y_B)
+\end{equation}
+更新规则：$w \leftarrow w - \eta\nabla_w L_B$，$b \leftarrow b - \eta\nabla_b L_B$。矩阵形式允许 GPU 上的高效并行实现。
+
+\subsection{两层 MLP 的 Adam 训练流程}
+
+网络结构：隐层 $Z_1 = XW_1 + b_1$，激活 $A_1 = \tanh(Z_1)$，输出 $\hat{y} = A_1W_2 + b_2$。损失 $L = \frac{1}{2m}\|\hat{y} - y\|^2$。
+
+Adam 对每个参数 $\theta$ 维护一阶动量 $m_t$ 和二阶动量 $v_t$：
+\begin{align}
+m_t &= \beta_1 m_{t-1} + (1-\beta_1)\,g_t \\
+v_t &= \beta_2 v_{t-1} + (1-\beta_2)\,g_t^2 \\
+\hat{m}_t &= m_t / (1 - \beta_1^t), \quad \hat{v}_t = v_t / (1 - \beta_2^t) \\
+\theta_t &= \theta_{t-1} - \alpha \cdot \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon}
+\end{align}
+推荐默认配置：$\alpha = 0.001$，$\beta_1 = 0.9$，$\beta_2 = 0.999$，$\epsilon = 10^{-8}$。偏差校正项 $1 - \beta^t$ 保证了训练初期的梯度估计无偏性。
+
+\subsection{成都房价的多层感知器预测}
+
+沿用 \S 2.3 的 8 组房价数据（3 维输入特征，6 训练 / 2 测试）。网络拓扑 3 $\to$ 50 $\to$ 1，隐藏层激活 $\tanh$，优化器 Adam（lr=0.01），训练 2000 轮。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/housing_pred.pdf}
+\caption{真实房价与模型预测的散点对比}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rrrr}
+\toprule
+测试样本编号 & 实际总价（万元） & 模型预测值（万元） & 绝对误差（万元） \\
+\midrule
+7 & 325.1 & 315.9 & 9.2 \\
+8 & 368.0 & 354.7 & 13.3 \\
+\bottomrule
+\end{tabular}
+\caption{测试集预测结果}
+\end{table}
+
+测试 MSE = 129.76。预测方向与趋势基本正确，但数值上存在约 3\%～4\% 的偏差。6 个训练样本对于 3 维输入的 MLP 而言信息量确实有限，增加数据量或引入先验约束有望进一步改善泛化表现。
+
+% ================================================================
+\section{物理信息神经网络}
+% ================================================================
+
+\subsection{Poisson 方程：有限差分与 PINNs 对比}
+
+求解方程 $-u''(x) = \pi^2 \sin(\pi x)$，$x \in [0,1]$，边界条件 $u(0)=u(1)=0$。真解为 $u^*(x) = \sin(\pi x)$。
+
+\textbf{FDM 方案。} 将区间 $[0,1]$ 均匀离散为 $N=100$ 个节点，内点使用标准三点差分模板，组装三对角线性系统后直接求解。
+
+\textbf{PINN 方案。} 以 4 层全连接网络（1$\to$32$\to$32$\to$32$\to$1，tanh）参数化解 $u_\theta(x)$，损失由 PDE 残差 $\|u_\theta'' + f\|_2^2$ 和边界残差构成，Adam（5000 步）+ LBFGS（100 步）级联优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/pinn_poisson.pdf}
+\caption{三种解的比较及逐点误差分布}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+方法 & MSE（vs 真解） & 计算耗时 \\
+\midrule
+FDM & $3.49 \times 10^{-9}$ & 0.001 s \\
+PINN & $1.05 \times 10^{-9}$ & 23.9 s \\
+\bottomrule
+\end{tabular}
+\caption{两种数值方法的精度与效率对比}
+\end{table}
+
+在一维线性椭圆问题上，FDM 以极低的计算代价获得近机器精度的解；PINN 同样给出了高精度解，但训练成本高出数个数量级。PINN 的真正用武之地在于高维度、不规则求解域及反问题场景。
+
+\subsection{PINNs 求解热传导方程}
+
+求解热传导方程 $u_t = u_{xx}$，$x \in [-1, 1]$，$t \in [0, 1]$。初始条件 $u(0, x) = -\sin(\pi x)$，边界条件 $u(t, \pm 1) = 0$。存在闭合形式解 $u(t, x) = -e^{-\pi^2 t}\sin(\pi x)$。
+
+PINN 结构为 2 $\to$ 32 $\to$ 32 $\to$ 32 $\to$ 1（tanh 激活），损失取三项 MSE 之和：PDE 内部配点残差、初始条件残差、左右边界残差。Adam 优化 3000 轮。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/pinn_heat.pdf}
+\caption{PINN 预测与解析解的可视化对比}
+\end{figure}
+
+训练终态的残差水平：PDE $1.04 \times 10^{-3}$，IC $1.37 \times 10^{-4}$，BC $6.19 \times 10^{-4}$。PINN 解与解析解之间的全局 MSE 为 $7.77 \times 10^{-5}$。从各时刻切片看，模型在 $t=0$ 附近对陡峭初始条件的拟合略有偏差，随时间推移解趋于平滑后一致性更高。
+
+\subsection{PINNs 求解 Burgers 方程}
+
+求解 Burgers 方程 $u_t + u u_x = \nu u_{xx}$，$\nu = 0.01/\pi$，$x \in [-1, 1]$，$t \in [0, 1]$。初始条件 $u(0, x) = -\sin(\pi x)$，齐次 Dirichlet 边界 $u(t, \pm 1) = 0$。Burgers 方程同时包含非线性的对流项和线性的扩散项，当扩散系数 $\nu$ 较小时，解会在有限时间内从光滑的正弦波形演变为急剧过渡的激波结构。
+
+5 层全连接网络（各层宽度均为 32），$\tanh$ 激活函数。配点方案：PDE 残差点 500 个、初始条件点 200 个、边界条件点 200 个。Adam 5000 轮预训练 + LBFGS 精调。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{C:/Users/user/Desktop/杂活/aimath作业/刘书岩/figures/pinn_burgers.pdf}
+\caption{Burgers 方程数值解}
+\end{figure}
+
+Adam 阶段结束时 PDE 残差 $1.41 \times 10^{-2}$，初始和边界残差分别为 $2.05 \times 10^{-2}$ 和 $4.30 \times 10^{-4}$。LBFGS 精调将 PDE 平均残差压低至 $10^{-6}$ 量级以下。解曲面和各时间截线表明，网络成功复现了非线性对流驱动下波前逐渐陡峭化的完整过程。
+
+\vspace{0.5cm}
+\begin{center}
+\rule{0.6\textwidth}{0.4pt}
+
+{\small 本文所有实验的完整 Python 代码（含数据生成与可视化）见 \url{https://github.com/LucarEternity}。}
+\end{center}
+
+\end{document}
